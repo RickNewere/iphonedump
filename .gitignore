@@ -1,0 +1,14 @@
+## iOS / Xcode
+ios/*.xcodeproj/
+ios/build/
+ios/DerivedData/
+ios/*.ipa
+ios/Payload/
+
+## Windows app
+windows-app/node_modules/
+windows-app/bin/*.exe
+
+## OS
+.DS_Store
+Thumbs.db

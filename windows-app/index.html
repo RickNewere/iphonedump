@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>IphoneDump</title>
+  <style>
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: #000;
+      overflow: hidden;
+    }
+    #status {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      color: #aaa;
+      font-family: sans-serif;
+      font-size: 13px;
+      z-index: 1;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+  </style>
+</head>
+<body>
+  <div id="status">Waiting for iPhone...</div>
+  <canvas id="screen"></canvas>
+  <script src="app.js"></script>
+</body>
+</html>

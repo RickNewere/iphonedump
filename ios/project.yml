@@ -1,0 +1,53 @@
+name: IphoneDump
+options:
+  bundleIdPrefix: com.rickneware.iphonedump
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+
+targets:
+  MirrorApp:
+    type: application
+    platform: iOS
+    sources:
+      - path: MirrorApp
+    info:
+      path: MirrorApp/Info.plist
+      properties:
+        UILaunchStoryboardName: LaunchScreen
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        NSLocalNetworkUsageDescription: "Used to stream the screen to the Windows app over the USB tunnel."
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rickneware.iphonedump
+        CODE_SIGNING_ALLOWED: NO
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+    dependencies:
+      - target: MirrorBroadcast
+        embed: true
+
+  MirrorBroadcast:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: MirrorBroadcast
+    info:
+      path: MirrorBroadcast/Info.plist
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.broadcast-services-upload
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SampleHandler
+          RPBroadcastProcessMode: RPBroadcastProcessModeSampleBuffer
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rickneware.iphonedump.broadcast
+        CODE_SIGNING_ALLOWED: NO
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"

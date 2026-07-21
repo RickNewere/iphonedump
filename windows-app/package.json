@@ -1,0 +1,12 @@
+{
+  "name": "iphonedump-windows",
+  "version": "1.0.0",
+  "description": "Mirrors an iPhone screen to Windows over the Lightning cable via a usbmuxd tunnel.",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^31.0.0"
+  }
+}
