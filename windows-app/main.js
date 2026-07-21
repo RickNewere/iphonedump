@@ -26,6 +26,11 @@ let deviceConnected = false;
 let reconnectTimer = null;
 let isFullScreen = false;
 
+function log(msg) {
+  const t = new Date().toISOString().substr(11, 8);
+  console.log(`[${t}] ${msg}`);
+}
+
 function evenify(x) {
   return x % 2 === 0 ? x : x - 1;
 }
@@ -94,6 +99,14 @@ function startFfmpeg(width, height) {
   ffmpegProcess.on('error', (err) => {
     console.error('ffmpeg failed to start:', err.message);
   });
+  if (ffmpegProcess.stderr) {
+    ffmpegProcess.stderr.on('data', (d) => {
+      const line = d.toString().trim();
+      // ffmpeg is very chatty; only surface error-ish lines.
+      if (/error|invalid|failed|no such|unable/i.test(line)) log(`[ffmpeg] ${line}`);
+    });
+  }
+  ffmpegProcess.on('exit', (code) => log(`ffmpeg exited with code ${code}`));
 
   const frameByteSize = currentScaledSize.w * currentScaledSize.h * 4;
   ffmpegProcess.stdout.on('data', (chunk) => {
@@ -115,6 +128,7 @@ function startFfmpeg(width, height) {
 
 function handleSocketFrame(width, height, payload) {
   if (!currentSourceSize || currentSourceSize.width !== width || currentSourceSize.height !== height) {
+    log(`FRAME received from phone: source ${width}x${height}, payload ${payload.length} bytes. Starting ffmpeg decode.`);
     currentSourceSize = { width, height };
     startFfmpeg(width, height);
     sendStatus('streaming');
@@ -139,20 +153,30 @@ function processSocketBuffer() {
   }
 }
 
+let totalBytesReceived = 0;
+
 function connectSocket() {
   if (socket) return;
+  log(`connecting to 127.0.0.1:${LOCAL_PORT} (tunnel to device port ${REMOTE_PORT})...`);
   socket = net.createConnection({ port: LOCAL_PORT, host: '127.0.0.1' });
 
   socket.on('connect', () => {
+    log('socket CONNECTED to tunnel. Waiting for frames from the phone extension...');
+    totalBytesReceived = 0;
     sendStatus('device-connected-waiting-broadcast');
   });
 
   socket.on('data', (chunk) => {
+    if (totalBytesReceived === 0) {
+      log(`first bytes received from phone: ${chunk.length} bytes. Header parse follows.`);
+    }
+    totalBytesReceived += chunk.length;
     socketRecvBuffer = Buffer.concat([socketRecvBuffer, chunk]);
     processSocketBuffer();
   });
 
-  const retry = () => {
+  const retry = (reason) => {
+    log(`socket closed/error (${reason}). Bytes received this session: ${totalBytesReceived}. Retrying in 1.5s.`);
     socket = null;
     socketRecvBuffer = Buffer.alloc(0);
     currentSourceSize = null;
@@ -164,13 +188,16 @@ function connectSocket() {
       }, 1500);
     }
   };
-  socket.on('error', retry);
-  socket.on('close', retry);
+  socket.on('error', (err) => retry(`error: ${err.message}`));
+  socket.on('close', () => retry('close'));
 }
 
 function startIproxy() {
   if (iproxyProcess) return;
+  log(`spawning iproxy ${LOCAL_PORT} ${REMOTE_PORT}`);
   iproxyProcess = spawn(IPROXY_PATH, [String(LOCAL_PORT), String(REMOTE_PORT)]);
+  if (iproxyProcess.stdout) iproxyProcess.stdout.on('data', (d) => log(`[iproxy] ${d.toString().trim()}`));
+  if (iproxyProcess.stderr) iproxyProcess.stderr.on('data', (d) => log(`[iproxy stderr] ${d.toString().trim()}`));
   iproxyProcess.on('error', (err) => {
     console.error('iproxy failed to start:', err.message);
   });
@@ -208,10 +235,12 @@ function pollDevice() {
 
     if (nowConnected && !deviceConnected) {
       deviceConnected = true;
+      log(`device detected over USB: ${udids[0]}`);
       sendStatus('device-connected-waiting-broadcast');
       startIproxy();
     } else if (!nowConnected && deviceConnected) {
       deviceConnected = false;
+      log('device disconnected');
       sendStatus('no-device');
       stopIproxy();
     }
