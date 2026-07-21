@@ -127,8 +127,8 @@ function stopFfmpeg() {
 // swap transpose=1 and transpose=2 for the 6/8 cases.
 function rotationFor(orientation, width, height) {
   switch (orientation) {
-    case 6: return { filter: 'transpose=1', w: height, h: width }; // 90 deg
-    case 8: return { filter: 'transpose=2', w: height, h: width }; // 90 deg other way
+    case 6: return { filter: 'transpose=2', w: height, h: width }; // 90 deg
+    case 8: return { filter: 'transpose=1', w: height, h: width }; // 90 deg other way
     case 3: return { filter: 'transpose=1,transpose=1', w: width, h: height }; // 180
     default: return { filter: '', w: width, h: height }; // 1 = up (portrait)
   }
