@@ -31,6 +31,12 @@ function log(msg) {
   console.log(`[${t}] ${msg}`);
 }
 
+// Last-resort net: a streaming glitch (e.g. a broken pipe to ffmpeg) should log
+// and let the pipeline recover, not pop Electron's crash dialog and kill mirroring.
+process.on('uncaughtException', (err) => {
+  log(`uncaught exception (ignored): ${err && err.message ? err.message : err}`);
+});
+
 function evenify(x) {
   return x % 2 === 0 ? x : x - 1;
 }
@@ -102,10 +108,15 @@ ipcMain.on('exit-fullscreen', () => {
 
 function stopFfmpeg() {
   if (ffmpegProcess) {
-    ffmpegProcess.stdin.removeAllListeners();
-    ffmpegProcess.stdout.removeAllListeners();
-    ffmpegProcess.kill();
+    const p = ffmpegProcess;
+    // Null out first so no in-flight frame write targets the dying process.
     ffmpegProcess = null;
+    p.stdout.removeAllListeners();
+    // A pending write to a killed ffmpeg surfaces as EPIPE on stdin; keep a
+    // handler so it is swallowed instead of crashing the main process.
+    p.stdin.on('error', () => {});
+    try { p.stdin.end(); } catch (e) { /* already closed */ }
+    p.kill();
   }
   ffmpegRecvBuffer = Buffer.alloc(0);
 }
@@ -143,6 +154,11 @@ function startFfmpeg(width, height, orientation) {
   ffmpegProcess.on('error', (err) => {
     console.error('ffmpeg failed to start:', err.message);
   });
+  // Writing a frame after ffmpeg has exited throws EPIPE on stdin; handle it
+  // here so it never becomes an uncaught exception that kills the app.
+  ffmpegProcess.stdin.on('error', (err) => {
+    if (err && err.code !== 'EPIPE') log(`[ffmpeg stdin] ${err.message}`);
+  });
   if (ffmpegProcess.stderr) {
     ffmpegProcess.stderr.on('data', (d) => {
       const line = d.toString().trim();
@@ -178,7 +194,11 @@ function handleSocketFrame(width, height, orientation, payload) {
     sendStatus('streaming');
   }
   if (ffmpegProcess && ffmpegProcess.stdin.writable) {
-    ffmpegProcess.stdin.write(payload);
+    try {
+      ffmpegProcess.stdin.write(payload);
+    } catch (e) {
+      // ffmpeg exited between the check and the write; ignore, it will respawn.
+    }
   }
 }
 
