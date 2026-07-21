@@ -1,4 +1,4 @@
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, ipcMain, screen } = require('electron');
 const path = require('path');
 const net = require('net');
 const { spawn, execFile } = require('child_process');
@@ -65,6 +65,19 @@ function createWindow() {
   win.loadFile('index.html');
 }
 
+// Resize the windowed frame to match the phone's aspect ratio, fitting inside
+// the visible screen area. Called only when a new frame size arrives (rotation
+// or first frame), and skipped while fullscreen so it does not fight the OS.
+function resizeWindowToAspect(width, height) {
+  if (!win || win.isDestroyed() || win.isFullScreen()) return;
+  const area = screen.getPrimaryDisplay().workAreaSize;
+  const maxW = Math.floor(area.width * 0.9);
+  const maxH = Math.floor(area.height * 0.9);
+  const scale = Math.min(maxW / width, maxH / height, 1);
+  win.setContentSize(Math.round(width * scale), Math.round(height * scale));
+  win.center();
+}
+
 function updateFullScreen(width, height) {
   const landscape = width > height;
   if (landscape !== isFullScreen) {
@@ -72,6 +85,20 @@ function updateFullScreen(width, height) {
     win.setFullScreen(landscape);
   }
 }
+
+// Manual fullscreen toggle from the renderer (double-click or F key), so the
+// user can go fullscreen even in portrait or override the automatic behavior.
+ipcMain.on('toggle-fullscreen', () => {
+  if (!win || win.isDestroyed()) return;
+  isFullScreen = !win.isFullScreen();
+  win.setFullScreen(isFullScreen);
+});
+
+ipcMain.on('exit-fullscreen', () => {
+  if (!win || win.isDestroyed() || !win.isFullScreen()) return;
+  isFullScreen = false;
+  win.setFullScreen(false);
+});
 
 function stopFfmpeg() {
   if (ffmpegProcess) {
@@ -86,6 +113,7 @@ function stopFfmpeg() {
 function startFfmpeg(width, height) {
   stopFfmpeg();
   currentScaledSize = computeScaledSize(width, height);
+  resizeWindowToAspect(currentScaledSize.w, currentScaledSize.h);
 
   ffmpegProcess = spawn(FFMPEG_PATH, [
     '-f', 'h264',

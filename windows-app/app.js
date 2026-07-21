@@ -21,3 +21,11 @@ window.electronAPI.onFrame(({ width, height, buffer }) => {
   const imageData = new ImageData(new Uint8ClampedArray(buffer), width, height);
   ctx.putImageData(imageData, 0, 0);
 });
+
+// Double-click anywhere toggles fullscreen so the phone screen can be viewed
+// full-size on the PC; F does the same, Esc leaves fullscreen.
+document.addEventListener('dblclick', () => window.electronAPI.toggleFullscreen());
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'f' || e.key === 'F') window.electronAPI.toggleFullscreen();
+  else if (e.key === 'Escape') window.electronAPI.exitFullscreen();
+});
