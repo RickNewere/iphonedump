@@ -35,6 +35,29 @@ jobs:
             AD_HOC_CODE_SIGNING_ALLOWED=YES \
             build
 
+      - name: Strip ad-hoc signatures for clean re-signing
+        working-directory: ios
+        run: |
+          APP="build/Build/Products/Release-iphoneos/MirrorApp.app"
+          # The sideloader re-signs the IPA. Leaving the linker/ad-hoc signature in
+          # place makes it overwrite rather than replace, which on iOS 26 leaves the
+          # extension with mismatched code-page hashes (CODESIGNING / Invalid Page).
+          # Strip nested code first (extensions, frameworks), then the outer app, so
+          # the sideloader signs everything from a clean, fully unsigned state.
+          for ext in "$APP/PlugIns"/*.appex; do
+            [ -e "$ext" ] || continue
+            find "$ext" -type f -name "*.dylib" -exec codesign --remove-signature {} \; || true
+            codesign --remove-signature "$ext" || true
+          done
+          find "$APP/Frameworks" -type f -name "*.dylib" -exec codesign --remove-signature {} \; 2>/dev/null || true
+          codesign --remove-signature "$APP" || true
+          echo "--- signature state after strip ---"
+          codesign -dv "$APP" 2>&1 || true
+          for ext in "$APP/PlugIns"/*.appex; do
+            [ -e "$ext" ] || continue
+            codesign -dv "$ext" 2>&1 || true
+          done
+
       - name: Package IPA
         working-directory: ios
         run: |
