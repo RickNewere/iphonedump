@@ -14,6 +14,7 @@ targets:
     info:
       path: MirrorApp/Info.plist
       properties:
+        CFBundleDisplayName: IphoneDump
         UILaunchStoryboardName: LaunchScreen
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
@@ -38,6 +39,7 @@ targets:
     info:
       path: MirrorBroadcast/Info.plist
       properties:
+        CFBundleDisplayName: IphoneDump Mirror
         NSExtension:
           NSExtensionPointIdentifier: com.apple.broadcast-services-upload
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SampleHandler
