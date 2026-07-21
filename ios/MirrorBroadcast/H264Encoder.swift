@@ -132,7 +132,7 @@ final class H264Encoder {
 
             guard offset + Int(nalLength) <= totalLength else { break }
             result.append(contentsOf: [0, 0, 0, 1])
-            result.append(UnsafeBufferPointer(start: dataPointer + offset, count: Int(nalLength)).map { UInt8(bitPattern: $0) })
+            result.append(Data(bytes: dataPointer + offset, count: Int(nalLength)))
             offset += Int(nalLength)
         }
         return result
