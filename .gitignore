@@ -7,7 +7,9 @@ ios/Payload/
 
 ## Windows app
 windows-app/node_modules/
-windows-app/bin/*.exe
+## bundled binaries are downloaded locally, never committed (ffmpeg alone is ~100MB)
+windows-app/bin/*
+!windows-app/bin/README.md
 
 ## OS
 .DS_Store
