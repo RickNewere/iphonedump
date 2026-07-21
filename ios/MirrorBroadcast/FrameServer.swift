@@ -61,18 +61,22 @@ final class FrameServer {
     }
 
     /// Sends one encoded access unit as:
-    /// [4-byte length][4-byte width][4-byte height][payload], all big-endian.
-    /// Width/height travel with every frame so the receiver can size its
-    /// decode buffer correctly across rotation changes without guessing.
-    func send(_ data: Data, width: Int32, height: Int32) {
+    /// [4-byte length][4-byte width][4-byte height][4-byte orientation][payload], big-endian.
+    /// Width/height size the decode buffer across rotation; orientation is the
+    /// ReplayKit CGImagePropertyOrientation, since ReplayKit keeps portrait-sized
+    /// buffers and signals landscape via this value instead of swapping dimensions,
+    /// so the receiver rotates the content upright itself.
+    func send(_ data: Data, width: Int32, height: Int32, orientation: UInt32) {
         guard let connection, isReady else { return }
         var length = UInt32(data.count).bigEndian
         var w = UInt32(width).bigEndian
         var h = UInt32(height).bigEndian
+        var o = orientation.bigEndian
 
         var framed = Data(bytes: &length, count: 4)
         framed.append(Data(bytes: &w, count: 4))
         framed.append(Data(bytes: &h, count: 4))
+        framed.append(Data(bytes: &o, count: 4))
         framed.append(data)
         connection.send(content: framed, completion: .contentProcessed { [weak self] error in
             if let error { self?.log("send error: \(error)") }

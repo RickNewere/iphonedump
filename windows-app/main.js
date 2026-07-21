@@ -7,7 +7,7 @@ const { spawn, execFile } = require('child_process');
 const REMOTE_PORT = 12777;
 const LOCAL_PORT = 12780;
 const MAX_DIMENSION = 960;
-const HEADER_SIZE = 12; // 4-byte length + 4-byte width + 4-byte height, all big-endian
+const HEADER_SIZE = 16; // length + width + height + orientation, 4 bytes each, big-endian
 
 const BIN_DIR = path.join(__dirname, 'bin');
 const IPROXY_PATH = path.join(BIN_DIR, 'iproxy.exe');
@@ -110,15 +110,31 @@ function stopFfmpeg() {
   ffmpegRecvBuffer = Buffer.alloc(0);
 }
 
-function startFfmpeg(width, height) {
+// Maps the ReplayKit CGImagePropertyOrientation to an ffmpeg rotation and the
+// resulting upright display dimensions. ReplayKit sends portrait-sized landscape
+// frames, so we rotate on the PC. If a rotation ever comes out the wrong way,
+// swap transpose=1 and transpose=2 for the 6/8 cases.
+function rotationFor(orientation, width, height) {
+  switch (orientation) {
+    case 6: return { filter: 'transpose=1', w: height, h: width }; // 90 deg
+    case 8: return { filter: 'transpose=2', w: height, h: width }; // 90 deg other way
+    case 3: return { filter: 'transpose=1,transpose=1', w: width, h: height }; // 180
+    default: return { filter: '', w: width, h: height }; // 1 = up (portrait)
+  }
+}
+
+function startFfmpeg(width, height, orientation) {
   stopFfmpeg();
-  currentScaledSize = computeScaledSize(width, height);
+  const rot = rotationFor(orientation, width, height);
+  currentScaledSize = computeScaledSize(rot.w, rot.h);
   resizeWindowToAspect(currentScaledSize.w, currentScaledSize.h);
 
+  const scale = `scale=${currentScaledSize.w}:${currentScaledSize.h}`;
+  const vf = rot.filter ? `${rot.filter},${scale}` : scale;
   ffmpegProcess = spawn(FFMPEG_PATH, [
     '-f', 'h264',
     '-i', 'pipe:0',
-    '-vf', `scale=${currentScaledSize.w}:${currentScaledSize.h}`,
+    '-vf', vf,
     '-f', 'rawvideo',
     '-pix_fmt', 'rgba',
     'pipe:1',
@@ -154,11 +170,11 @@ function startFfmpeg(width, height) {
   });
 }
 
-function handleSocketFrame(width, height, payload) {
-  if (!currentSourceSize || currentSourceSize.width !== width || currentSourceSize.height !== height) {
-    log(`FRAME received from phone: source ${width}x${height}, payload ${payload.length} bytes. Starting ffmpeg decode.`);
-    currentSourceSize = { width, height };
-    startFfmpeg(width, height);
+function handleSocketFrame(width, height, orientation, payload) {
+  if (!currentSourceSize || currentSourceSize.width !== width || currentSourceSize.height !== height || currentSourceSize.orientation !== orientation) {
+    log(`FRAME received from phone: source ${width}x${height}, orientation ${orientation}, payload ${payload.length} bytes. Starting ffmpeg decode.`);
+    currentSourceSize = { width, height, orientation };
+    startFfmpeg(width, height, orientation);
     sendStatus('streaming');
   }
   if (ffmpegProcess && ffmpegProcess.stdin.writable) {
@@ -172,12 +188,13 @@ function processSocketBuffer() {
     const length = socketRecvBuffer.readUInt32BE(0);
     const width = socketRecvBuffer.readUInt32BE(4);
     const height = socketRecvBuffer.readUInt32BE(8);
+    const orientation = socketRecvBuffer.readUInt32BE(12);
     const total = HEADER_SIZE + length;
     if (socketRecvBuffer.length < total) return;
 
     const payload = socketRecvBuffer.subarray(HEADER_SIZE, total);
     socketRecvBuffer = socketRecvBuffer.subarray(total);
-    handleSocketFrame(width, height, payload);
+    handleSocketFrame(width, height, orientation, payload);
   }
 }
 

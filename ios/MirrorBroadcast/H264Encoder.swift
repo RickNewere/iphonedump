@@ -8,15 +8,17 @@ final class H264Encoder {
     private var session: VTCompressionSession?
     private var width: Int32 = 0
     private var height: Int32 = 0
+    private var currentOrientation: UInt32 = 1 // CGImagePropertyOrientation.up
 
-    var onEncodedFrame: ((Data, Int32, Int32) -> Void)?
+    var onEncodedFrame: ((Data, Int32, Int32, UInt32) -> Void)?
     private var loggedFirstFrame = false
 
     private func log(_ msg: String) {
         NSLog("IPHONEDUMP H264Encoder: \(msg)")
     }
 
-    func encode(_ sampleBuffer: CMSampleBuffer) {
+    func encode(_ sampleBuffer: CMSampleBuffer, orientation: UInt32) {
+        currentOrientation = orientation
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
 
         let w = Int32(CVPixelBufferGetWidth(pixelBuffer))
@@ -102,7 +104,7 @@ final class H264Encoder {
                 loggedFirstFrame = true
                 log("first H264 frame encoded: \(output.count) bytes, keyframe=\(isKeyFrame)")
             }
-            onEncodedFrame?(output, width, height)
+            onEncodedFrame?(output, width, height, currentOrientation)
         }
     }
 
