@@ -10,6 +10,11 @@ final class H264Encoder {
     private var height: Int32 = 0
 
     var onEncodedFrame: ((Data, Int32, Int32) -> Void)?
+    private var loggedFirstFrame = false
+
+    private func log(_ msg: String) {
+        NSLog("IPHONEDUMP H264Encoder: \(msg)")
+    }
 
     func encode(_ sampleBuffer: CMSampleBuffer) {
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
@@ -63,7 +68,11 @@ final class H264Encoder {
             refcon: Unmanaged.passUnretained(self).toOpaque(),
             compressionSessionOut: &newSession
         )
-        guard status == noErr, let newSession else { return }
+        guard status == noErr, let newSession else {
+            log("VTCompressionSessionCreate FAILED status=\(status) for \(width)x\(height)")
+            return
+        }
+        log("encoder session created for \(width)x\(height)")
 
         VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
         VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_ProfileLevel, value: kVTProfileLevel_H264_Baseline_AutoLevel)
@@ -89,6 +98,10 @@ final class H264Encoder {
         output.append(sampleDataAsAnnexB(sampleBuffer))
 
         if !output.isEmpty {
+            if !loggedFirstFrame {
+                loggedFirstFrame = true
+                log("first H264 frame encoded: \(output.count) bytes, keyframe=\(isKeyFrame)")
+            }
             onEncodedFrame?(output, width, height)
         }
     }

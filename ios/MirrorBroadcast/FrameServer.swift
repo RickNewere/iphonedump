@@ -1,5 +1,6 @@
 import Network
 import Foundation
+import os
 
 /// Listens on a fixed local TCP port and accepts a single connection.
 /// The Windows app reaches this port through an iproxy/usbmuxd tunnel
@@ -10,23 +11,45 @@ final class FrameServer {
 
     private var listener: NWListener?
     private var connection: NWConnection?
+    private var isReady = false
     private let queue = DispatchQueue(label: "com.rickneware.iphonedump.frameserver")
 
+    // Logs go to the device syslog; capture from the PC with idevicesyslog.exe.
+    private func log(_ msg: String) {
+        NSLog("IPHONEDUMP FrameServer: \(msg)")
+    }
+
     func start() {
-        guard let port = NWEndpoint.Port(rawValue: Self.port) else { return }
+        guard let port = NWEndpoint.Port(rawValue: Self.port) else {
+            log("invalid port")
+            return
+        }
         let params = NWParameters.tcp
         params.allowLocalEndpointReuse = true
 
-        let listener = try? NWListener(using: params, on: port)
-        listener?.newConnectionHandler = { [weak self] newConnection in
-            guard let self else { return }
-            // Only one viewer at a time: drop any previous connection.
-            self.connection?.cancel()
-            self.connection = newConnection
-            newConnection.start(queue: self.queue)
+        do {
+            let listener = try NWListener(using: params, on: port)
+            listener.stateUpdateHandler = { [weak self] state in
+                self?.log("listener state: \(state)")
+            }
+            listener.newConnectionHandler = { [weak self] newConnection in
+                guard let self else { return }
+                self.log("incoming connection from Windows app accepted")
+                // Only one viewer at a time: drop any previous connection.
+                self.connection?.cancel()
+                self.connection = newConnection
+                newConnection.stateUpdateHandler = { [weak self] state in
+                    self?.log("connection state: \(state)")
+                    if case .ready = state { self?.isReady = true }
+                }
+                newConnection.start(queue: self.queue)
+            }
+            listener.start(queue: queue)
+            self.listener = listener
+            log("listener started on port \(Self.port)")
+        } catch {
+            log("failed to create listener: \(error)")
         }
-        listener?.start(queue: queue)
-        self.listener = listener
     }
 
     func stop() {
@@ -34,6 +57,7 @@ final class FrameServer {
         connection = nil
         listener?.cancel()
         listener = nil
+        isReady = false
     }
 
     /// Sends one encoded access unit as:
@@ -41,7 +65,7 @@ final class FrameServer {
     /// Width/height travel with every frame so the receiver can size its
     /// decode buffer correctly across rotation changes without guessing.
     func send(_ data: Data, width: Int32, height: Int32) {
-        guard let connection else { return }
+        guard let connection, isReady else { return }
         var length = UInt32(data.count).bigEndian
         var w = UInt32(width).bigEndian
         var h = UInt32(height).bigEndian
@@ -50,6 +74,8 @@ final class FrameServer {
         framed.append(Data(bytes: &w, count: 4))
         framed.append(Data(bytes: &h, count: 4))
         framed.append(data)
-        connection.send(content: framed, completion: .contentProcessed { _ in })
+        connection.send(content: framed, completion: .contentProcessed { [weak self] error in
+            if let error { self?.log("send error: \(error)") }
+        })
     }
 }
