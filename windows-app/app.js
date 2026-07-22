@@ -13,14 +13,27 @@ window.electronAPI.onStatus((status) => {
   statusEl.style.display = STATUS_LABELS[status] ? 'block' : 'none';
 });
 
-window.electronAPI.onFrame(({ width, height, buffer }) => {
-  if (canvas.width !== width || canvas.height !== height) {
-    canvas.width = width;
-    canvas.height = height;
-  }
-  const imageData = new ImageData(new Uint8ClampedArray(buffer), width, height);
-  ctx.putImageData(imageData, 0, 0);
+// Hold only the most recent frame and paint it on the display refresh tick.
+// Frames arriving faster than we can paint are coalesced (older ones dropped),
+// which keeps the picture live instead of falling behind during fullscreen.
+let latestFrame = null;
+window.electronAPI.onFrame((frame) => {
+  latestFrame = frame;
 });
+
+function paint() {
+  if (latestFrame) {
+    const { width, height, buffer } = latestFrame;
+    latestFrame = null;
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    ctx.putImageData(new ImageData(new Uint8ClampedArray(buffer), width, height), 0, 0);
+  }
+  requestAnimationFrame(paint);
+}
+requestAnimationFrame(paint);
 
 // Double-click anywhere toggles fullscreen so the phone screen can be viewed
 // full-size on the PC; F does the same, Esc leaves fullscreen.

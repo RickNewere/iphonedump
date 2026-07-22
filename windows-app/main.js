@@ -143,11 +143,16 @@ function startFfmpeg(width, height, orientation) {
   const scale = `scale=${currentScaledSize.w}:${currentScaledSize.h}`;
   const vf = rot.filter ? `${rot.filter},${scale}` : scale;
   ffmpegProcess = spawn(FFMPEG_PATH, [
+    // Low-latency decode: don't buffer/probe seconds of input before output.
+    '-fflags', 'nobuffer',
+    '-flags', 'low_delay',
+    '-analyzeduration', '0',
     '-f', 'h264',
     '-i', 'pipe:0',
     '-vf', vf,
     '-f', 'rawvideo',
     '-pix_fmt', 'rgba',
+    '-vsync', '0',
     'pipe:1',
   ]);
 
@@ -171,16 +176,19 @@ function startFfmpeg(width, height, orientation) {
   const frameByteSize = currentScaledSize.w * currentScaledSize.h * 4;
   ffmpegProcess.stdout.on('data', (chunk) => {
     ffmpegRecvBuffer = Buffer.concat([ffmpegRecvBuffer, chunk]);
+    // Keep only the newest complete frame and drop any older ones still queued,
+    // so a momentary slowdown never turns into a growing delay behind live.
+    let latest = null;
     while (ffmpegRecvBuffer.length >= frameByteSize) {
-      const frame = ffmpegRecvBuffer.subarray(0, frameByteSize);
+      latest = Buffer.from(ffmpegRecvBuffer.subarray(0, frameByteSize));
       ffmpegRecvBuffer = ffmpegRecvBuffer.subarray(frameByteSize);
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('frame', {
-          width: currentScaledSize.w,
-          height: currentScaledSize.h,
-          buffer: frame,
-        });
-      }
+    }
+    if (latest && win && !win.isDestroyed()) {
+      win.webContents.send('frame', {
+        width: currentScaledSize.w,
+        height: currentScaledSize.h,
+        buffer: latest,
+      });
       updateFullScreen(currentScaledSize.w, currentScaledSize.h);
     }
   });
